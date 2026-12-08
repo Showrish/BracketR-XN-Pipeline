@@ -1,0 +1,17 @@
+# Interpreter command for each stage. Each stage has its own environment because
+# stage 3 needs PyTorch (MolScribe) and its versions clash with the other stages.
+# Defaults match the Colab notebook: stages 1-2 and 4-5 in Colab's own Python,
+# stage 3 in the conda environment built from stage3_recognition/envs/stage3_molscribe.yml.
+python:
+  stage1_2: [python]
+  stage3: [conda, run, --no-capture-output, -n, xn-stage3-molscribe, python]
+  stage4_5: [python]
+
+stage1_2:
+  overlay: true          # save page images with the detected boxes drawn on
+
+stage3:
+  tools: [molscribe]     # add decimer only if a DECIMER environment is set up
+
+stage4_5:
+  min_confidence: 0.2    # readings below this are dropped (stage 3's recommendation)

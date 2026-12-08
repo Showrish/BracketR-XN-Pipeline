@@ -1,183 +1,102 @@
 # BracketR-XN-Pipeline
 
-Extract molecular structures from scientific PDFs, recognize SMILES, and evaluate
-against known structures.
-
-Built by team BracketR (Jirapa Bangvak, Showrish Reddy Sampath and Hinal Sachpara)
-for the XN project in AAI 6630 Applied Computer Vision at Northeastern University,
-Fall 2026. No model is trained or fine-tuned anywhere in the pipeline: stages 1–2
-use image processing and a rule-based molecule gate, stage 3 runs the pretrained
-MolScribe and DECIMER models as they are, and stages 4–5 use RDKit.
+Extracts molecular structures from scientific PDFs as SMILES and scores them against a hand-checked answer key. Built for the XN project in AAI 6630 Applied Computer Vision (Northeastern University) by group BracketR.
 
 | Module | Owner | Responsibility |
 |---|---|---|
-| [stage1_2_detection](stage1_2_detection/README.md) | Jirapa | PDF rendering, segmentation, molecule filtering |
-| [stage3_recognition](stage3_recognition/README.md) | Showrish | MolScribe/DECIMER recognition and Markush enumeration |
-| [stage4_5_evaluation](stage4_5_evaluation/README.md) | Hinal | SMILES validation, combining predictions, evaluation |
+| [stage1_2_detection](stage1_2_detection/README.md) | Jirapa Bangvak | render PDF pages, find candidate regions, gate them into molecule / markush / not_molecule |
+| [stage3_recognition](stage3_recognition/README.md) | Showrish Reddy Sampath | read each crop as SMILES with MolScribe (DECIMER optional), expand Markush scaffolds from R-group tables |
+| [stage4_5_evaluation](stage4_5_evaluation/README.md) | Hinal Dharmeshbhai Sachpara | validate and clean SMILES with RDKit, combine tools, score against the answer key |
+| `run_pipeline.py` | group | runs all three modules end to end with one command |
 
-Data flow: PDF → crops + manifest → recognition/Markush CSVs → validated and
-combined predictions → paper-level precision, recall, and F1.
+## How the pipeline works
 
-```mermaid
-flowchart TD
-    pdf(["Paper PDF"])
-    s12["Stages 1–2 · Jirapa<br/>detection and<br/>molecule gate"]
-    s3a["Stage 3a · Showrish<br/>MolScribe, DECIMER"]
-    s3b["Stage 3b · Showrish<br/>Markush branch"]
-    s4["Stage 4 · Hinal<br/>validate and combine"]
-    s5["Stage 5 · Hinal<br/>precision, recall, F1"]
-    key(["Course answer key"])
-
-    pdf --> s12
-    s12 -->|"molecule crops"| s3a
-    s12 -->|"markush crops"| s3b
-    s3a -->|"scaffolds"| s3b
-    s3a -->|"predictions_*.csv"| s4
-    s3b -->|"markush_compounds.csv"| s4
-    s4 -->|"combined_predictions.csv"| s5
-    key -.-> s5
-
-    classDef jirapa fill:#fbe3bd,stroke:#c9861e,color:#1a1a1a
-    classDef showrish fill:#d4e3f3,stroke:#1f4e79,color:#1a1a1a
-    classDef hinal fill:#d8eed7,stroke:#3a7d44,color:#1a1a1a
-    classDef io fill:#ececec,stroke:#7f7f7f,color:#1a1a1a
-    class s12 jirapa
-    class s3a,s3b showrish
-    class s4,s5 hinal
-    class pdf,key io
+```
+paper.pdf
+  └─ stage 1-2  render pages at 300 dpi, detect regions, gate each region
+        └─ stage12/manifest.csv + crops/paper_<id>/pNNN_cNN.png
+             └─ stage 3  MolScribe reads every molecule crop; Markush scaffolds are expanded from R-group tables
+                   └─ stage3/predictions_molscribe.csv + markush_compounds.csv
+                        └─ stage 4-5  RDKit validation, largest fragment, label cleanup, confidence filter, combine, score
+                              └─ stage45/combined_predictions.csv (final SMILES) + evaluation.csv (precision, recall, F1)
 ```
 
-Each module README documents its environment, CLI, schemas, and testing evidence.
-See the stage 4–5 README to run evaluation on the saved stage 3 outputs without
-rerunning recognition models.
+The modules never import each other. They exchange the files above, with the columns agreed in our Assignment 1.4 plan, so each one can be tested alone and each runs in its own environment. This matters because stage 3 needs PyTorch, and the stages pin library versions that clash.
+
+| Hand-off | File | Key columns |
+|---|---|---|
+| 1-2 → 3 | `stage12/manifest.csv` | `paper_id, crop_id, crop_path, source_pdf, page, x, y, width, height, dpi, label, gate_score` |
+| 3 → 4-5 | `stage3/predictions_<tool>.csv` | `paper_id, page, crop_id, tool, predicted_smiles, confidence, runtime_sec, error` |
+| 3 → 4-5 | `stage3/markush_compounds.csv` | `paper_id, page, crop_id, compound_label, smiles, method` |
+| output | `stage45/combined_predictions.csv`, `evaluation.csv` | final SMILES per crop, and per-paper TP, FP, FN, precision, recall, F1 |
+
+Every row keeps `paper_id, page, crop_id`, so each final SMILES can be traced back to its box on the page.
+
+## Run it end to end
+
+### On Google Colab (recommended)
+
+Open [`notebooks/run_full_pipeline_colab.ipynb`](notebooks/run_full_pipeline_colab.ipynb) in Colab with a T4 GPU and run the cells in order. It installs everything, asks for the course papers (`Dataset_2.zip`), runs the whole pipeline with one command, shows the results, and downloads them. A full run on the six papers takes about 25 minutes, most of it setup.
+
+### On your own machine
+
+Three environments, one per module (each module's README has details):
+
+```bash
+# stages 1-2 and 4-5: plain Python 3.10+ with pip
+pip install -r stage1_2_detection/requirements.txt -r stage4_5_evaluation/requirements.txt
+# stage 3: conda environment with PyTorch and MolScribe (a GPU is recommended)
+conda env create -f stage3_recognition/envs/stage3_molscribe.yml
+# system package used by stages 1-2 and 3
+sudo apt-get install -y poppler-utils          # macOS: brew install poppler
+```
+
+Then, from the repository root:
+
+```bash
+python run_pipeline.py --pdf-dir data/papers --out out/run \
+    --answer-key "data/ground_truth_SMILES_confirmed_1,2,4,6,16,19.csv"
+```
+
+- `--pdf a.pdf b.pdf` runs chosen PDFs instead of a folder.
+- Without `--answer-key`, stages 4-5 still validate and combine the SMILES but do not score them.
+- `--stages evaluate` reruns only scoring on saved outputs, and `--dry-run` prints the three commands.
+- Which interpreter runs each stage is set in `pipeline_config.yaml`, along with stage options such as the confidence cutoff.
+
+Each stage can also be run on its own with the command in its README.
+
+### What a run writes
+
+```
+out/run/
+├── stage12/     manifest.csv, crops/, rejected/, overlays/ (pages with boxes drawn), summary.json
+├── stage3/      predictions_molscribe.csv, markush_compounds.csv, markush_scaffolds.csv, prepared/, summary.json
+├── stage45/     validated_predictions.csv, combined_predictions.csv, evaluation.csv, summary.json
+├── logs/        one log per stage
+└── pipeline_run.json   commands, run times, counts per stage and the headline scores
+```
 
 ## Results on the six course papers
 
-The full chain on the six course papers (IDs 1, 2, 4, 6, 16 and 19): stages 1–2 at
-default settings, stage 3 with MolScribe, and stages 4–5 at the default 0.2
-confidence cutoff. A structure counts once per paper, and only if its canonical
-SMILES matches the course answer key.
+From the end-to-end run on all six course papers (220 unique answer-key structures), scored with unique structures per paper:
 
-**Where structures are lost**
+| Paper | Structures in answer key | Final predictions | Correct | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| 1 | 17 | 10 | 9 | 0.90 | 0.53 | 0.67 |
+| 2 | 34 | 6 | 5 | 0.83 | 0.15 | 0.25 |
+| 4 | 60 | 1 | 0 | 0.00 | 0.00 | 0.00 |
+| 6 | 1 | 1 | 0 | 0.00 | 0.00 | 0.00 |
+| 16 | 4 | 8 | 1 | 0.13 | 0.25 | 0.17 |
+| 19 | 104 | 2 | 2 | 1.00 | 0.02 | 0.04 |
+| All (summed counts) | 220 | 28 | 17 | 0.61 | 0.08 | 0.14 |
 
-| Step | Output |
-|---|---:|
-| Stage 1: candidate regions found on 104 pages | 513 |
-| Stage 2: crops that passed the molecule gate | 52 |
-| Stage 3: MolScribe readings (48 valid SMILES) | 52 |
-| Stage 4: unique structures kept after validation | 28 |
-| Stage 5: structures matching the answer key | 17 of 220 |
+When the pipeline gives an answer it is usually right, but it finds few of the molecules. Most structures never reach recognition: stage 1-2 keeps 52 crops for 220 molecules. The group report discusses these results and compares them with our Phase 1 benchmarks.
 
-Stage 4 received 66 rows (52 readings plus 14 Markush rows) and kept 29. It dropped
-4 invalid SMILES, 7 readings below the confidence cutoff, 14 unresolved Markush rows
-and 12 unresolved scaffolds.
+## Known issues and next steps
 
-**Scores by paper**
-
-| Paper | Crops | Predicted | Answer key | Matched | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 12 | 10 | 17 | 9 | 90.0% | 52.9% | 66.7% |
-| 2 | 12 | 6 | 34 | 5 | 83.3% | 14.7% | 25.0% |
-| 4 | 10 | 1 | 60 | 0 | 0.0% | 0.0% | 0.0% |
-| 6 | 2 | 1 | 1 | 0 | 0.0% | 0.0% | 0.0% |
-| 16 | 9 | 8 | 4 | 1 | 12.5% | 25.0% | 16.7% |
-| 19 | 7 | 2 | 104 | 2 | 100.0% | 1.9% | 3.8% |
-| **All six** | **52** | **28** | **220** | **17** | **60.7%** | **7.7%** | **13.7%** |
-
-"Predicted" counts unique structures after validation. The totals row sums the counts
-across papers before computing the rates, the same way as `evaluation.csv`.
-
-How to read it:
-
-- When the pipeline names a structure, it is usually right (60.7% precision), but it
-  finds very few of them (7.7% recall).
-- Paper 1 shows the chain working as designed: 9 of its 10 predicted structures are
-  correct.
-- Papers 4 and 19 hold 164 of the 220 answer-key structures but gave only 17 crops
-  between them. They account for 162 of the 203 missed structures.
-
-Saved outputs: `stage4_5_evaluation/examples/course_validation_output/` (scores) and
-`stage3_recognition/examples/course_run_output/` (stage 3 readings).
-
-## Run the whole pipeline
-
-Each stage has its own environment, so the stages run one after another from the
-repository root. The six course PDFs and the answer key come from the course's
-`Dataset_2.zip` and are not included here.
-
-```bash
-git clone https://github.com/Showrish/BracketR-XN-Pipeline.git
-cd BracketR-XN-Pipeline
-sudo apt-get install -y poppler-utils        # macOS: brew install poppler
-
-# Course PDFs and answer key, unzipped to data/Dataset/
-unzip -q Dataset_2.zip -x "__MACOSX/*" -d data
-PAPERS=data/Dataset
-KEY="data/Dataset/ground_truth_SMILES_confirmed_1,2,4,6,16,19.csv"
-
-# Stages 1–2: find drawings and keep the molecules (Python 3.10+)
-pip install -r stage1_2_detection/requirements.txt
-python -m stage1_2_detection.cli --pdf-dir "$PAPERS" --out out/stage12 --overlay
-
-# Stage 3: read each crop as SMILES and run the Markush branch (a GPU helps)
-conda env create -f stage3_recognition/envs/stage3_molscribe.yml
-conda run -n xn-stage3-molscribe python -m stage3_recognition.cli \
-    --manifest out/stage12/manifest.csv --out out/stage3 --pdf-dir "$PAPERS"
-
-# Stages 4–5: validate, combine and score against the answer key
-python3 -m venv .venv-evaluation
-source .venv-evaluation/bin/activate
-pip install -r stage4_5_evaluation/requirements.txt
-python -m stage4_5_evaluation.cli --stage3 out/stage3 --answer-key "$KEY" --out out/stage45
-```
-
-Per-paper scores land in `out/stage45/evaluation.csv`. To reproduce the results above
-without running any model, score the saved stage 3 outputs instead (same `KEY`, in the
-stage 4–5 environment):
-
-```bash
-python -m stage4_5_evaluation.cli --stage3 stage3_recognition/examples/course_run_output \
-    --answer-key "$KEY" --out out/stage45
-```
-
-Google Colab: `stage3_recognition/notebooks/run_stage3_colab.ipynb` (T4 GPU runtime)
-clones this repo, builds the stage 3 environment and can run stages 1–3 on the course
-papers.
-
-## Tests
-
-```bash
-python -m pytest stage1_2_detection/tests -q                                    # 43 tests: 42 pass, 1 expected failure
-conda run -n xn-stage3-molscribe python -m pytest stage3_recognition/tests -q   # 30 tests, stand-in recognizer, no GPU
-python -m pytest stage4_5_evaluation/tests -q                                   # 8 tests
-```
-
-The expected failure is a known false positive: a honeycomb of hexagons passes the
-molecule gate, because the gate checks geometry, not chemistry.
-
-## What limits the numbers
-
-- **Detection sets the ceiling.** Only 52 crops reached recognition for 220
-  structures, which matches the course paper's finding that segmentation, not
-  recognition, is the main bottleneck (Gulluoglu et al., 2026). Stage 1–2 keeps
-  every rejected region for audit, and the 106 regions rejected as coloured figures,
-  the second most common reason, are the first place to look for missed structures.
-- **The Markush branch built no compounds on these papers.** No crop was labelled
-  `markush`, because most figures have no text layer and the OCR fallback
-  (`use_ocr_fallback`) is off by default. Paper 19's R-group tables were found in the
-  text layer, but no scaffold crop came from those pages. The 14 readings that came
-  back as scaffolds were flagged instead of guessed.
-- **Unexpanded scaffolds are not scored.** Stage 4 drops scaffolds that stage 3b
-  could not expand (12 rows here), although the answer key lists some scaffolds
-  itself, so even correct scaffold readings, such as paper 19's B9, go uncounted.
-- **The confidence cutoff is not tuned.** At 0.85 instead of 0.2, precision rises to
-  89.5% with the same 17 matches. That comparison uses the answer key itself, so it
-  stays exploratory until there is a separate validation split, and 0.2 remains the
-  default.
-- **DECIMER was not run for these results.** It is wired in as a second opinion, but
-  the course run used MolScribe only, and stage 4's DECIMER fallback is tested on
-  controlled inputs only.
-- **These are compound-set scores per paper,** not box-level or image-level scores,
-  and a valid SMILES can still describe the wrong molecule.
-
-Each module README lists its own limitations in more detail.
+- **Detection limits recall.** 52 crops for 220 molecules. Most papers draw many molecules per figure, and the conservative gate rejects some of them. Loosening the gate or trying DECIMER Segmentation as the detector (an option in stage 1-2) is the biggest lever.
+- **R-group tables rarely reach the Markush branch.** Stage 3 reads paper 19's tables correctly (35 rows across pages 4–6), but no scaffold crop came from those pages, so no compounds were built from them on the course papers. It works end to end on the synthetic test case (4 of 4 compounds).
+- **Unexpanded scaffolds are dropped.** The answer key lists 5 scaffolds itself, and MolScribe read 3 of them correctly, but stage 4-5 drops scaffolds that were not expanded. Keeping them would add up to 3 correct structures.
+- **Valid but wrong readings.** Valid SMILES can still be the wrong molecule. The confidence cutoff (0.2) removes most junk, and stage 3's confidence for its correct readings in paper 1 was about 0.90.
+- **Single recognizer in practice.** DECIMER is supported as a second opinion but was not part of the course run, so tool disagreement is not used yet.
+- **Course PDFs are not in the repo** (copyright). Put them in `data/papers/` or upload them in the Colab notebook.
