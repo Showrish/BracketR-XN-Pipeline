@@ -15,7 +15,7 @@ Extracts molecular structures from scientific PDFs as SMILES and scores them aga
 paper.pdf
   └─ stage 1-2  render pages at 300 dpi, detect regions, gate each region
         └─ stage12/manifest.csv + crops/paper_<id>/pNNN_cNN.png
-             └─ stage 3  MolScribe reads every molecule crop; Markush scaffolds are expanded from R-group tables
+             └─ stage 3  MolScribe reads every molecule crop and Markush scaffolds are expanded from R-group tables
                    └─ stage3/predictions_molscribe.csv + markush_compounds.csv
                         └─ stage 4-5  RDKit validation, largest fragment, label cleanup, confidence filter, combine, score
                               └─ stage45/combined_predictions.csv (final SMILES) + evaluation.csv (precision, recall, F1)
@@ -36,7 +36,9 @@ Every row keeps `paper_id, page, crop_id`, so each final SMILES can be traced ba
 
 ### On Google Colab (recommended)
 
-Open [`notebooks/run_full_pipeline_colab.ipynb`](notebooks/run_full_pipeline_colab.ipynb) in Colab with a T4 GPU and run the cells in order. It installs everything, asks for the course papers (`Dataset_2.zip`), runs the whole pipeline with one command, shows the results, and downloads them. A full run on the six papers takes about 25 minutes, most of it setup.
+Open [`notebooks/run_full_pipeline_colab.ipynb`](notebooks/run_full_pipeline_colab.ipynb) in Colab (File > Open notebook > GitHub), choose a T4 GPU, and click **Runtime > Run all**. It asks for the course papers (`Dataset_2.zip`), installs everything, runs the whole pipeline with one command, shows the results, and downloads them. A full run on the six papers takes about 20 minutes, more than half of it setup.
+
+On Colab, stage 3 runs in its own Python 3.10 virtual environment made with `uv`, because MolScribe needs older library versions than Colab's Python. The notebook writes a small config file that points `run_pipeline.py` at that environment, so nothing in the code changes between Colab and a local machine.
 
 ### On your own machine
 
