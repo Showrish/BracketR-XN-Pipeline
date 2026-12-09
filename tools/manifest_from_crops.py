@@ -1,7 +1,7 @@
-"""Turn a folder of ready-made crops into a stage 1-2 manifest, so stages 3 and 4-5 can read them.
+"""Turn a folder of ready-made crops into a manifest in Jirapa's stage 1-2 format, so stages 3 and 4-5 can read them.
 
-Used for the second run in the 3.1 report: the 270 crops that DECIMER Segmentation made from
-the six course papers in Phase 1 (Jirapa's run_decimer.py). The crops must follow the stage 1-2
+Used for the second run in the 3.1 report: the 270 crops that Jirapa Bangvak made with DECIMER
+Segmentation from the six course papers in Phase 1 (her run_decimer.py). The crops must follow the stage 1-2
 layout, which run_decimer.py also used:
 
     <stage12>/crops/paper_<id>/p<page:03d>_c<index:02d>.png
