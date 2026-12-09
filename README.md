@@ -8,6 +8,7 @@ Extracts molecular structures from scientific PDFs as SMILES and scores them aga
 | [stage3_recognition](stage3_recognition/README.md) | Showrish Reddy Sampath | read each crop as SMILES with MolScribe (DECIMER optional), expand Markush scaffolds from R-group tables |
 | [stage4_5_evaluation](stage4_5_evaluation/README.md) | Hinal Dharmeshbhai Sachpara | validate and clean SMILES with RDKit, combine tools, score against the answer key |
 | `run_pipeline.py` | group | runs all three modules end to end with one command |
+| `tools/manifest_from_crops.py` | group | turns a folder of ready-made crops into a stage 1-2 manifest (used for the second run) |
 
 ## How the pipeline works
 
@@ -67,6 +68,18 @@ python run_pipeline.py --pdf-dir data/papers --out out/run \
 
 Each stage can also be run on its own with the command in its README.
 
+### Stages 3 to 5 on ready-made crops (the second run)
+
+Because the stages only exchange files, stages 3 and 4-5 can read crops made by another detector. The second run in our group report used the 270 crops that DECIMER Segmentation made from the six course papers in Phase 1. Those crops are not in the repository (they are cut from the licensed PDFs).
+
+```bash
+python tools/manifest_from_crops.py out/decimer_crops_run/stage12      # crops in stage12/crops/paper_<id>/
+python run_pipeline.py --pdf-dir data/papers --out out/decimer_crops_run \
+    --answer-key "data/ground_truth_SMILES_confirmed_1,2,4,6,16,19.csv" --stages recognize evaluate
+```
+
+On Colab, [`notebooks/run_decimer_crops_colab.ipynb`](notebooks/run_decimer_crops_colab.ipynb) does the same. It asks for `Dataset_2.zip` and `phase1_decimer_crops.zip` (the crops plus their manifest).
+
 ### What a run writes
 
 ```
@@ -80,7 +93,9 @@ out/run/
 
 ## Results on the six course papers
 
-From the end-to-end run on all six course papers (220 unique answer-key structures), scored with unique structures per paper:
+Both runs are scored on the unique structures of each paper against the answer key (220 unique structures).
+
+**First run: the whole pipeline with our detector (52 crops)**
 
 | Paper | Structures in answer key | Final predictions | Correct | Precision | Recall | F1 |
 |---|---|---|---|---|---|---|
@@ -92,13 +107,25 @@ From the end-to-end run on all six course papers (220 unique answer-key structur
 | 19 | 104 | 2 | 2 | 1.00 | 0.02 | 0.04 |
 | All (summed counts) | 220 | 28 | 17 | 0.61 | 0.08 | 0.14 |
 
-When the pipeline gives an answer it is usually right, but it finds few of the molecules. Most structures never reach recognition: stage 1-2 keeps 52 crops for 220 molecules. The group report discusses these results and compares them with our Phase 1 benchmarks.
+**Second run: stages 3 to 5 on DECIMER Segmentation's 270 Phase 1 crops**
+
+| Paper | Structures in answer key | Final predictions | Correct | Precision | Recall | F1 |
+|---|---|---|---|---|---|---|
+| 1 | 17 | 21 | 17 | 0.81 | 1.00 | 0.89 |
+| 2 | 34 | 29 | 10 | 0.34 | 0.29 | 0.32 |
+| 4 | 60 | 52 | 13 | 0.25 | 0.22 | 0.23 |
+| 6 | 1 | 0 | 0 | 0.00 | 0.00 | 0.00 |
+| 16 | 4 | 11 | 0 | 0.00 | 0.00 | 0.00 |
+| 19 | 104 | 48 | 36 | 0.75 | 0.35 | 0.47 |
+| All (summed counts) | 220 | 161 | 76 | 0.47 | 0.35 | 0.40 |
+
+With our own detector the pipeline is precise but finds few molecules, because stage 1-2 keeps 52 crops for 220 molecules. Given DECIMER Segmentation's crops, the same stages 3-5 find 76 structures, including all 17 in paper 1 and 18 compounds built from paper 19's R-group table. Phase 1's DECIMER found 51 on the same crops (precision 0.24, recall 0.23, F1 0.23). The group report discusses both runs and compares them with our Phase 1 benchmarks.
 
 ## Known issues and next steps
 
-- **Detection limits recall.** 52 crops for 220 molecules. Most papers draw many molecules per figure, and the conservative gate rejects some of them. Loosening the gate or trying DECIMER Segmentation as the detector (an option in stage 1-2) is the biggest lever.
-- **R-group tables rarely reach the Markush branch.** Stage 3 reads paper 19's tables correctly (35 rows across pages 4–6), but no scaffold crop came from those pages, so no compounds were built from them on the course papers. It works end to end on the synthetic test case (4 of 4 compounds).
+- **Our detector limits recall.** 52 crops for 220 molecules. On DECIMER Segmentation's 270 crops the same stages 3-5 find 76 structures instead of 17. Next step: run DECIMER Segmentation inside stage 1-2 (`--backend decimer`). Its adapter has only been tested with a stand-in model, and the real model needs its own Python 3.10 and TensorFlow environment.
+- **Scaffold-and-table regions are rejected as text.** With our detector, a scaffold drawing and its R-group table fall into one region that the gate rejects, so no compounds are built. When the drawing arrives alone, as in DECIMER's crop of paper 19, page 6, stage 3 reads the table and builds 18 of the 19 compounds, all exact.
 - **Unexpanded scaffolds are dropped.** The answer key lists 5 scaffolds itself, and MolScribe read 3 of them correctly, but stage 4-5 drops scaffolds that were not expanded. Keeping them would add up to 3 correct structures.
-- **Valid but wrong readings.** Valid SMILES can still be the wrong molecule. The confidence cutoff (0.2) removes most junk, and stage 3's confidence for its correct readings in paper 1 was about 0.90.
+- **Valid but wrong readings.** Valid SMILES can still be the wrong molecule. The confidence cutoff (0.2) removes most junk, and every correct reading had a confidence above 0.84. A cutoff of 0.8 would remove a third of the second run's false positives without losing a correct answer, but confident misreadings of large molecules (paper 4) would remain.
 - **Single recognizer in practice.** DECIMER is supported as a second opinion but was not part of the course run, so tool disagreement is not used yet.
-- **Course PDFs are not in the repo** (copyright). Put them in `data/papers/` or upload them in the Colab notebook.
+- **Course PDFs are not in the repo** (copyright), and neither are crops made from them. Put the PDFs in `data/papers/` or upload them in the Colab notebook.
