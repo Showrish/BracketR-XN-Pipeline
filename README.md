@@ -22,7 +22,7 @@ paper.pdf
                               └─ stage45/combined_predictions.csv (final SMILES) + evaluation.csv (precision, recall, F1)
 ```
 
-The modules never import each other. They exchange the files above, with the columns agreed in our Assignment 1.4 plan, so each one can be tested alone and each runs in its own environment. This matters because stage 3 needs PyTorch, and the stages pin library versions that clash.
+The modules never import each other. They exchange the files above, with the columns Jirapa drafted in our Assignment 1.4 plan, so each one can be tested alone and each runs in its own environment. This matters because stage 3 needs PyTorch, and the stages pin library versions that clash.
 
 | Hand-off | File | Key columns |
 |---|---|---|
@@ -70,7 +70,7 @@ Each stage can also be run on its own with the command in its README.
 
 ### Stages 3 to 5 on ready-made crops (the second run)
 
-Because the stages only exchange files, stages 3 and 4-5 can read crops made by another detector. The second run in our group report used the 270 crops that DECIMER Segmentation made from the six course papers in Phase 1. Those crops are not in the repository (they are cut from the licensed PDFs).
+Because the stages only exchange files, stages 3 and 4-5 can read crops made by another detector. The second run in our group report used the 270 crops that Jirapa Bangvak made with DECIMER Segmentation from the six course papers in Phase 1. Those crops are not in the repository (they are cut from the licensed PDFs).
 
 ```bash
 python tools/manifest_from_crops.py out/decimer_crops_run/stage12      # crops in stage12/crops/paper_<id>/
@@ -107,7 +107,7 @@ Both runs are scored on the unique structures of each paper against the answer k
 | 19 | 104 | 2 | 2 | 1.00 | 0.02 | 0.04 |
 | All (summed counts) | 220 | 28 | 17 | 0.61 | 0.08 | 0.14 |
 
-**Second run: stages 3 to 5 on DECIMER Segmentation's 270 Phase 1 crops**
+**Second run: stages 3 to 5 on Jirapa's 270 DECIMER Segmentation crops from Phase 1**
 
 | Paper | Structures in answer key | Final predictions | Correct | Precision | Recall | F1 |
 |---|---|---|---|---|---|---|
@@ -119,12 +119,12 @@ Both runs are scored on the unique structures of each paper against the answer k
 | 19 | 104 | 48 | 36 | 0.75 | 0.35 | 0.47 |
 | All (summed counts) | 220 | 161 | 76 | 0.47 | 0.35 | 0.40 |
 
-With our own detector the pipeline is precise but finds few molecules, because stage 1-2 keeps 52 crops for 220 molecules. Given DECIMER Segmentation's crops, the same stages 3-5 find 76 structures, including all 17 in paper 1 and 18 compounds built from paper 19's R-group table. Phase 1's DECIMER found 51 on the same crops (precision 0.24, recall 0.23, F1 0.23). The group report discusses both runs and compares them with our Phase 1 benchmarks.
+With our own detector the pipeline is precise but finds few molecules, because stage 1-2 keeps 52 crops for 220 molecules. Given Jirapa's DECIMER Segmentation crops, the same stages 3-5 find 76 structures, including all 17 in paper 1 and 18 compounds built from paper 19's R-group table. Jirapa's Phase 1 DECIMER run found 51 on the same crops (precision 0.24, recall 0.23, F1 0.23). The group report discusses both runs and compares them with our Phase 1 benchmarks.
 
 ## Known issues and next steps
 
-- **Our detector limits recall.** 52 crops for 220 molecules. On DECIMER Segmentation's 270 crops the same stages 3-5 find 76 structures instead of 17. Next step: run DECIMER Segmentation inside stage 1-2 (`--backend decimer`). Its adapter has only been tested with a stand-in model, and the real model needs its own Python 3.10 and TensorFlow environment.
-- **Scaffold-and-table regions are rejected as text.** With our detector, a scaffold drawing and its R-group table fall into one region that the gate rejects, so no compounds are built. When the drawing arrives alone, as in DECIMER's crop of paper 19, page 6, stage 3 reads the table and builds 18 of the 19 compounds, all exact.
+- **Our detector limits recall.** 52 crops for 220 molecules. On Jirapa's 270 DECIMER Segmentation crops the same stages 3-5 find 76 structures instead of 17. Next step: use the DECIMER Segmentation option Jirapa built into stage 1-2 (`--backend decimer`). It has only been tested with a stand-in model, and the real model needs its own Python 3.10 and TensorFlow environment.
+- **Scaffold-and-table regions are rejected as text.** With our detector, a scaffold drawing and its R-group table fall into one region that the gate rejects, so no compounds are built. When the drawing arrives alone, as in Jirapa's DECIMER crop of paper 19, page 6, stage 3 reads the table and builds 18 of the 19 compounds, all exact.
 - **Unexpanded scaffolds are dropped.** The answer key lists 5 scaffolds itself, and MolScribe read 3 of them correctly, but stage 4-5 drops scaffolds that were not expanded. Keeping them would add up to 3 correct structures.
 - **Valid but wrong readings.** Valid SMILES can still be the wrong molecule. The confidence cutoff (0.2) removes most junk, and every correct reading had a confidence above 0.84. A cutoff of 0.8 would remove a third of the second run's false positives without losing a correct answer, but confident misreadings of large molecules (paper 4) would remain.
 - **Single recognizer in practice.** DECIMER is supported as a second opinion but was not part of the course run, so tool disagreement is not used yet.
